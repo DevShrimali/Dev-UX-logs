@@ -1,0 +1,305 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  DESIGNER
+  CLIENT
+}
+
+enum ProjectStatus {
+  DRAFT
+  IN_PROGRESS
+  REVIEW
+  APPROVED
+  DELIVERED
+  ARCHIVED
+}
+
+enum ProjectPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum VersionStatus {
+  DRAFT
+  INTERNAL_REVIEW
+  CLIENT_REVIEW
+  APPROVED
+  RELEASED
+}
+
+enum FeedbackCategory {
+  DESIGN
+  UX
+  CONTENT
+  DEVELOPMENT
+  BUSINESS
+}
+
+enum FeedbackStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  WONT_FIX
+}
+
+enum ActivityType {
+  PROJECT_CREATED
+  PROJECT_UPDATED
+  PROJECT_ARCHIVED
+  PROJECT_DELETED
+  VERSION_CREATED
+  VERSION_UPDATED
+  VERSION_APPROVED
+  VERSION_RELEASED
+  FEEDBACK_ADDED
+  FEEDBACK_RESOLVED
+  FILE_UPLOADED
+  FILE_DELETED
+  CLIENT_INVITED
+  MEMBER_ADDED
+  STATUS_CHANGED
+  COMMENT_ADDED
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  avatar        String?
+  role          UserRole  @default(DESIGNER)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  // Relations
+  ownedProjects    Project[]         @relation("ProjectOwner")
+  projectMembers   ProjectMember[]
+  feedback         Feedback[]
+  comments         Comment[]
+  activities       Activity[]
+  notifications    Notification[]
+  clientOf         Client?
+
+  @@map("users")
+}
+
+// ─── Clients ──────────────────────────────────────────────────────────────────
+
+model Client {
+  id          String    @id @default(cuid())
+  name        String
+  email       String    @unique
+  company     String?
+  avatar      String?
+  phone       String?
+  website     String?
+  notes       String?
+  userId      String?   @unique @map("user_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  user        User?     @relation(fields: [userId], references: [id])
+  projects    Project[]
+
+  @@map("clients")
+}
+
+// ─── Projects ─────────────────────────────────────────────────────────────────
+
+model Project {
+  id            String          @id @default(cuid())
+  name          String
+  slug          String          @unique
+  description   String?
+  brief         String?
+  goals         String?
+  requirements  String?
+  status        ProjectStatus   @default(DRAFT)
+  priority      ProjectPriority @default(MEDIUM)
+  coverImage    String?         @map("cover_image")
+  tags          String[]        @default([])
+  startDate     DateTime?       @map("start_date")
+  endDate       DateTime?       @map("end_date")
+  deliveryDate  DateTime?       @map("delivery_date")
+  ownerId       String          @map("owner_id")
+  clientId      String?         @map("client_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+  deletedAt     DateTime?       @map("deleted_at")
+  archivedAt    DateTime?       @map("archived_at")
+
+  owner         User            @relation("ProjectOwner", fields: [ownerId], references: [id])
+  client        Client?         @relation(fields: [clientId], references: [id])
+  members       ProjectMember[]
+  versions      ProjectVersion[]
+  activities    Activity[]
+  attachments   Attachment[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String   @map("project_id")
+  userId    String   @map("user_id")
+  role      UserRole @default(DESIGNER)
+  joinedAt  DateTime @default(now()) @map("joined_at")
+
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("project_members")
+}
+
+// ─── Versions ─────────────────────────────────────────────────────────────────
+
+model ProjectVersion {
+  id              String        @id @default(cuid())
+  projectId       String        @map("project_id")
+  versionNumber   String        @map("version_number")
+  versionName     String?       @map("version_name")
+  status          VersionStatus @default(DRAFT)
+  coverImage      String?       @map("cover_image")
+  figmaUrl        String?       @map("figma_url")
+  liveUrl         String?       @map("live_url")
+  changelog       String?
+  designerNotes   String?       @map("designer_notes")
+  releaseDate     DateTime?     @map("release_date")
+  approvedAt      DateTime?     @map("approved_at")
+  approvedById    String?       @map("approved_by_id")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  deletedAt       DateTime?     @map("deleted_at")
+
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  history         VersionHistory[]
+  feedback        Feedback[]
+  attachments     Attachment[]
+  activities      Activity[]
+
+  @@unique([projectId, versionNumber])
+  @@map("project_versions")
+}
+
+model VersionHistory {
+  id            String   @id @default(cuid())
+  versionId     String   @map("version_id")
+  snapshot      Json
+  changedFields String[] @map("changed_fields")
+  changedById   String   @map("changed_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@map("version_history")
+}
+
+// ─── Feedback ─────────────────────────────────────────────────────────────────
+
+model Feedback {
+  id          String           @id @default(cuid())
+  versionId   String           @map("version_id")
+  authorId    String           @map("author_id")
+  content     String
+  category    FeedbackCategory @default(DESIGN)
+  status      FeedbackStatus   @default(OPEN)
+  xPos        Float?           @map("x_pos")
+  yPos        Float?           @map("y_pos")
+  resolvedAt  DateTime?        @map("resolved_at")
+  resolvedById String?         @map("resolved_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  deletedAt   DateTime?        @map("deleted_at")
+
+  version     ProjectVersion   @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  author      User             @relation(fields: [authorId], references: [id])
+  comments    Comment[]
+
+  @@map("feedback")
+}
+
+model Comment {
+  id          String    @id @default(cuid())
+  feedbackId  String    @map("feedback_id")
+  authorId    String    @map("author_id")
+  content     String
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  feedback    Feedback  @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  author      User      @relation(fields: [authorId], references: [id])
+
+  @@map("comments")
+}
+
+// ─── Attachments ──────────────────────────────────────────────────────────────
+
+model Attachment {
+  id          String    @id @default(cuid())
+  projectId   String?   @map("project_id")
+  versionId   String?   @map("version_id")
+  name        String
+  fileName    String    @map("file_name")
+  fileType    String    @map("file_type")
+  fileSize    Int       @map("file_size")
+  storageKey  String    @map("storage_key")
+  publicUrl   String?   @map("public_url")
+  uploadedById String   @map("uploaded_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  project     Project?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version     ProjectVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@map("attachments")
+}
+
+// ─── Activity & Notifications ─────────────────────────────────────────────────
+
+model Activity {
+  id          String       @id @default(cuid())
+  projectId   String?      @map("project_id")
+  versionId   String?      @map("version_id")
+  userId      String       @map("user_id")
+  type        ActivityType
+  metadata    Json?
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  project     Project?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version     ProjectVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  user        User           @relation(fields: [userId], references: [id])
+
+  @@map("activities")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  title     String
+  body      String?
+  link      String?
+  read      Boolean   @default(false)
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
